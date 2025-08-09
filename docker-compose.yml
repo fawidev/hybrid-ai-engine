@@ -1,0 +1,76 @@
+services:
+  postgres:
+    image: postgres:15
+    environment:
+      POSTGRES_DB: hybrid_ai_engine_dev
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  elixir_gateway:
+    build:
+      context: ./elixir_gateway
+      dockerfile: Dockerfile.dev
+    ports:
+      - "4000:4000"
+    environment:
+      - MIX_ENV=dev
+      - DATABASE_URL=postgres://postgres:postgres@postgres:5432/hybrid_ai_engine_dev
+      - REDIS_URL=redis://redis:6379
+      - PYTHON_WORKER_URL=http://python_workers:8000
+    volumes:
+      - ./elixir_gateway:/app
+      - elixir_deps:/app/deps
+      - elixir_build:/app/_build
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "mix deps.get &&
+             mix ecto.create &&
+             mix ecto.migrate &&
+             mix phx.server"
+
+  python_workers:
+    build:
+      context: ./python_workers
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - WORKER_CONCURRENCY=4
+    volumes:
+      - ./python_workers:/app
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: uvicorn src.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  postgres_data:
+  redis_data:
+  elixir_deps:
+  elixir_build:

@@ -1,0 +1,28 @@
+FROM elixir:1.15.4-alpine
+
+# Install system dependencies
+RUN apk add --no-cache \
+    build-base \
+    git \
+    nodejs \
+    npm \
+    inotify-tools
+
+# Set working directory
+WORKDIR /app
+
+# Install Elixir dependencies
+COPY mix.exs mix.lock ./
+RUN mix local.hex --force && \
+    mix local.rebar --force && \
+    mix deps.get
+
+# Copy source code
+COPY . .
+
+# Compile dependencies
+RUN mix deps.compile
+
+EXPOSE 4000
+
+CMD ["mix", "phx.server"]
